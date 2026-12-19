@@ -576,23 +576,44 @@ export const OptionsApp: React.FC = () => {
                       </div>
 
                       {plat.id === 'instagram' && (
-                        <div className="pt-3 border-t border-[#27272A]/80 flex items-center justify-between gap-3">
-                          <div>
-                            <div className="text-[12px] font-medium text-[#F4F4F5]">
-                              Strict Home Redirect (DMs Only When Capped)
+                        <div className="pt-3 border-t border-[#27272A]/80 space-y-2.5">
+                          <div className="flex items-center justify-between gap-3">
+                            <div>
+                              <div className="text-[12px] font-medium text-[#F4F4F5]">
+                                Detect Home Feed Reels
+                              </div>
+                              <p className="text-[10px] text-[#71717A]">
+                                Track &amp; count Reels/video posts while scrolling <code className="font-mono text-[#A1A1AA]">/</code> (off by default).
+                              </p>
                             </div>
-                            <p className="text-[10px] text-[#71717A]">
-                              Auto-redirects <code className="font-mono text-[#A1A1AA]">/</code> to DMs &amp; blocks returning Home once limit is hit.
-                            </p>
+                            <IndustrialToggle
+                              checked={settings.detectInstagramHomeFeed}
+                              accentTheme={settings.accentTheme}
+                              ariaLabel="Toggle detecting Instagram Home feed Reels"
+                              onChange={(detectInstagramHomeFeed) =>
+                                void updateSettings({ detectInstagramHomeFeed })
+                              }
+                            />
                           </div>
-                          <IndustrialToggle
-                            checked={settings.strictHomeRedirect}
-                            accentTheme={settings.accentTheme}
-                            ariaLabel="Toggle strict Instagram Home redirect to DMs"
-                            onChange={(strictHomeRedirect) =>
-                              void updateSettings({ strictHomeRedirect })
-                            }
-                          />
+
+                          <div className="flex items-center justify-between gap-3">
+                            <div>
+                              <div className="text-[12px] font-medium text-[#F4F4F5]">
+                                Strict Home Redirect (DMs Only When Capped)
+                              </div>
+                              <p className="text-[10px] text-[#71717A]">
+                                Auto-redirects <code className="font-mono text-[#A1A1AA]">/</code> to DMs &amp; blocks returning Home once limit is hit.
+                              </p>
+                            </div>
+                            <IndustrialToggle
+                              checked={settings.strictHomeRedirect}
+                              accentTheme={settings.accentTheme}
+                              ariaLabel="Toggle strict Instagram Home redirect to DMs"
+                              onChange={(strictHomeRedirect) =>
+                                void updateSettings({ strictHomeRedirect })
+                              }
+                            />
+                          </div>
                         </div>
                       )}
 

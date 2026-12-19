@@ -25,6 +25,7 @@ export interface ScrollBreakSettings {
     instagram: HudPosition;
     youtube: HudPosition;
   };
+  detectInstagramHomeFeed: boolean;
   strictHomeRedirect: boolean;
   hideYoutubeHomeShorts: boolean;
   blockYoutubeHomeShortsClick: boolean;

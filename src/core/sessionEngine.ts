@@ -92,6 +92,7 @@ export function sanitizeSettings(
     merged.hudPositions.youtube = DEFAULT_SETTINGS.hudPositions.youtube;
   }
 
+  merged.detectInstagramHomeFeed = Boolean(merged.detectInstagramHomeFeed);
   merged.strictHomeRedirect = Boolean(merged.strictHomeRedirect);
   merged.hideYoutubeHomeShorts = Boolean(merged.hideYoutubeHomeShorts);
   merged.blockYoutubeHomeShortsClick =

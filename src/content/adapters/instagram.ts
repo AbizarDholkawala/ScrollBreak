@@ -665,14 +665,26 @@ export class InstagramAdapter extends BasePlatformAdapter {
     const settings = this.ctx.getSettings();
     const snap = this.ctx.getSnapshot('instagram');
 
+    if (snap.isLocked && settings.strictHomeRedirect) {
+      this.stopHomeFeedObservers();
+      this.isLockedOnCurrentRoute = true;
+      this.engageMediaLock();
+      this.redirectHomeToDirect();
+      return;
+    }
+
+    if (!settings.detectInstagramHomeFeed) {
+      this.stopHomeFeedObservers();
+      this.isLockedOnCurrentRoute = false;
+      this.releaseMediaLock();
+      this.ctx.hideOverlay();
+      return;
+    }
+
     if (snap.isLocked) {
       this.stopHomeFeedObservers();
       this.isLockedOnCurrentRoute = true;
       this.engageMediaLock();
-      if (settings.strictHomeRedirect) {
-        this.redirectHomeToDirect();
-        return;
-      }
       this.renderLockedOverlay(snap);
       return;
     }
@@ -793,6 +805,7 @@ export class InstagramAdapter extends BasePlatformAdapter {
   private evaluateActiveHomeVideoArticle(): void {
     const settings = this.ctx.getSettings();
     if (!settings.enabled || !settings.platforms.instagram) return;
+    if (!settings.detectInstagramHomeFeed) return;
     if (classifyInstagramPath(location.pathname).kind !== 'home') return;
 
     const articles = Array.from(document.querySelectorAll('article'));

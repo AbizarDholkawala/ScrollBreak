@@ -30,6 +30,7 @@ export const DEFAULT_SETTINGS: ScrollBreakSettings = {
     instagram: 'top-left',
     youtube: 'bottom-right',
   },
+  detectInstagramHomeFeed: false,
   strictHomeRedirect: false,
   hideYoutubeHomeShorts: false,
   blockYoutubeHomeShortsClick: true,

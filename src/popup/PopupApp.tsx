@@ -360,6 +360,18 @@ export const PopupApp: React.FC = () => {
           </div>
 
           <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] text-[#D4D4D8]">IG Detect Home Feed Reels</span>
+            <IndustrialToggle
+              checked={settings.detectInstagramHomeFeed}
+              accentTheme={settings.accentTheme}
+              ariaLabel="Toggle detecting Instagram Home feed Reels"
+              onChange={(detectInstagramHomeFeed) =>
+                void updateSettings({ detectInstagramHomeFeed })
+              }
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] text-[#D4D4D8]">IG Redirect Home → DMs</span>
             <IndustrialToggle
               checked={settings.strictHomeRedirect}

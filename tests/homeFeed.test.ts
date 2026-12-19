@@ -50,20 +50,24 @@ describe('Home feed doomscroll protection', () => {
   });
 
   it('defaults and sanitizes Home feed guard settings properly', () => {
+    expect(DEFAULT_SETTINGS.detectInstagramHomeFeed).toBe(false);
     expect(DEFAULT_SETTINGS.strictHomeRedirect).toBe(false);
     expect(DEFAULT_SETTINGS.hideYoutubeHomeShorts).toBe(false);
     expect(DEFAULT_SETTINGS.blockYoutubeHomeShortsClick).toBe(true);
 
     const sanitized = sanitizeSettings({});
+    expect(sanitized.detectInstagramHomeFeed).toBe(false);
     expect(sanitized.strictHomeRedirect).toBe(false);
     expect(sanitized.hideYoutubeHomeShorts).toBe(false);
     expect(sanitized.blockYoutubeHomeShortsClick).toBe(true);
 
     const overridden = sanitizeSettings({
+      detectInstagramHomeFeed: true,
       strictHomeRedirect: true,
       hideYoutubeHomeShorts: true,
       blockYoutubeHomeShortsClick: false,
     });
+    expect(overridden.detectInstagramHomeFeed).toBe(true);
     expect(overridden.strictHomeRedirect).toBe(true);
     expect(overridden.hideYoutubeHomeShorts).toBe(true);
     expect(overridden.blockYoutubeHomeShortsClick).toBe(false);
