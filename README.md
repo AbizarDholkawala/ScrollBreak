@@ -1,4 +1,4 @@
-# ScrollBreak — Anti-Doomscroll Chrome Extension
+# ScrollBreak - Anti-Doomscroll Chrome Extension
 
 **ScrollBreak** is a privacy-first Chrome Extension built with **React, Vite, Tailwind CSS, TypeScript, and OGL** that prevents desktop doomscrolling on **Instagram Reels** and **YouTube Shorts** while keeping **Instagram Direct Messages** (and single chat-shared Reels) completely accessible.
 
