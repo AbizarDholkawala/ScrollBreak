@@ -15,15 +15,20 @@ import type { ScrollBreakSettings } from '../src/types';
 describe('sessionEngine', () => {
   const baseTime = new Date(2026, 11, 19, 10, 0, 0).getTime();
 
-  it('enforces strict (5) vs custom (5..10) limit clamping', () => {
-    const strict = sanitizeSettings({ limitMode: 'strict', customLimit: 9 });
+  it('enforces strict (5) vs custom (5, 10, 15, 20) limit snapping and clamping', () => {
+    const strict = sanitizeSettings({ limitMode: 'strict', customLimit: 15 });
     expect(getEffectiveLimit(strict)).toBe(5);
 
-    const customHigh = sanitizeSettings({ limitMode: 'custom', customLimit: 15 });
-    expect(getEffectiveLimit(customHigh)).toBe(10);
+    const customHigh = sanitizeSettings({ limitMode: 'custom', customLimit: 25 });
+    expect(getEffectiveLimit(customHigh)).toBe(20);
 
     const customLow = sanitizeSettings({ limitMode: 'custom', customLimit: 2 });
     expect(getEffectiveLimit(customLow)).toBe(5);
+
+    expect(getEffectiveLimit(sanitizeSettings({ limitMode: 'custom', customLimit: 7 }))).toBe(5);
+    expect(getEffectiveLimit(sanitizeSettings({ limitMode: 'custom', customLimit: 9 }))).toBe(10);
+    expect(getEffectiveLimit(sanitizeSettings({ limitMode: 'custom', customLimit: 14 }))).toBe(15);
+    expect(getEffectiveLimit(sanitizeSettings({ limitMode: 'custom', customLimit: 18 }))).toBe(20);
 
     expect(DEFAULT_SETTINGS.hudPosition).toBe('top-left');
     expect(DEFAULT_SETTINGS.hudPositions).toEqual({
@@ -119,7 +124,7 @@ describe('sessionEngine', () => {
     expect(getBucketSnapshot(lockRes.nextState, settings, 'instagram', baseTime + 4000).isLocked).toBe(true);
   });
 
-  it('immediately unlocks active session when limit is increased (5 -> 8)', () => {
+  it('immediately unlocks active session when limit is increased (5 -> 10)', () => {
     const strictSettings: ScrollBreakSettings = {
       ...DEFAULT_SETTINGS,
       limitMode: 'strict',
@@ -139,11 +144,11 @@ describe('sessionEngine', () => {
     const locked = forceLockout(state, stats, strictSettings, 'instagram', 'At limit', baseTime + 6000);
     expect(locked.snapshot.isLocked).toBe(true);
 
-    // Raise limit to 8 without refreshing
+    // Raise limit to 10 without refreshing
     const raisedSettings: ScrollBreakSettings = {
       ...strictSettings,
       limitMode: 'custom',
-      customLimit: 8,
+      customLimit: 10,
     };
 
     const reconciled = reconcileSessionState(locked.nextState, raisedSettings, baseTime + 7000);
@@ -151,8 +156,8 @@ describe('sessionEngine', () => {
 
     const newSnap = getBucketSnapshot(reconciled.state, raisedSettings, 'instagram', baseTime + 7000);
     expect(newSnap.isLocked).toBe(false);
-    expect(newSnap.remaining).toBe(3);
-    expect(newSnap.limit).toBe(8);
+    expect(newSnap.remaining).toBe(5);
+    expect(newSnap.limit).toBe(10);
   });
 
   it('resets session after cooldown expiry, inactivity, and daily midnight rollover', () => {

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Minus, Plus, Lock } from 'lucide-react';
-import { MAX_LIMIT, MIN_LIMIT, STRICT_LIMIT } from '../core/constants';
+import { LIMIT_OPTIONS, LIMIT_STEP, MAX_LIMIT, MIN_LIMIT, STRICT_LIMIT } from '../core/constants';
 import { SegmentedControl } from './SegmentedControl';
 import type { AccentTheme, LimitMode } from '../types';
 
@@ -27,12 +27,12 @@ export const LimitControl: React.FC<LimitControlProps> = ({
 
   const stepDown = () => {
     if (isStrict) return;
-    onChangeLimit(Math.max(MIN_LIMIT, customLimit - 1));
+    onChangeLimit(Math.max(MIN_LIMIT, customLimit - LIMIT_STEP));
   };
 
   const stepUp = () => {
     if (isStrict) return;
-    onChangeLimit(Math.min(MAX_LIMIT, customLimit + 1));
+    onChangeLimit(Math.min(MAX_LIMIT, customLimit + LIMIT_STEP));
   };
 
   return (
@@ -77,14 +77,14 @@ export const LimitControl: React.FC<LimitControlProps> = ({
         </div>
       </div>
 
-      {/* Precision Slider with 5..10 ticks */}
+      {/* Precision Slider with 5, 10, 15, 20 ticks */}
       <div className="space-y-1">
         <div className="relative flex items-center">
           <input
             type="range"
             min={MIN_LIMIT}
             max={MAX_LIMIT}
-            step={1}
+            step={LIMIT_STEP}
             disabled={isStrict}
             value={effectiveLimit}
             aria-label="Session doomscroll cap"
@@ -96,7 +96,7 @@ export const LimitControl: React.FC<LimitControlProps> = ({
           />
         </div>
         <div className="flex items-center justify-between px-0.5 font-mono text-[9px] text-[#71717A] tabular-nums">
-          {[5, 6, 7, 8, 9, 10].map((tick) => (
+          {LIMIT_OPTIONS.map((tick) => (
             <button
               key={tick}
               type="button"
