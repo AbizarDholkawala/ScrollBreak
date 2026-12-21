@@ -41,7 +41,7 @@ npm test
 1. Open `chrome://extensions` (or `brave://extensions`).
 2. Enable **Developer mode** (top-right toggle).
 3. Click **Load unpacked**.
-4. Select the generated `dist/` folder (`./dist`).
+4. Select the generated `dist` folder.
 
 ---
 
