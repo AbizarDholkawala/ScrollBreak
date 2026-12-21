@@ -103,21 +103,22 @@ const FRAGMENT_SHADER = /* glsl */ `
     vec2 deltaAspect = vec2(delta.x * uAspect, delta.y);
     float dist = length(deltaAspect);
 
-    float radius = max(0.08, uPointerInfluence * 0.7);
+    float radius = max(0.16, uPointerInfluence * 1.15);
     float falloff = smoothstep(radius, 0.0, dist);
+    float curvedFalloff = pow(falloff, 1.35);
     vec2 lensOffset = vec2(0.0);
 
     if (falloff > 0.0001) {
       vec2 dir = dist > 0.0001 ? deltaAspect / dist : vec2(0.0);
       if (uLensMode == 0) {
         // bulge
-        lensOffset = -dir * falloff * falloff * uPointerStrength * 0.16 * lensEnergy;
+        lensOffset = -dir * curvedFalloff * uPointerStrength * 0.34 * lensEnergy;
       } else if (uLensMode == 1) {
         // pinch
-        lensOffset = dir * falloff * falloff * uPointerStrength * 0.16 * lensEnergy;
+        lensOffset = dir * curvedFalloff * uPointerStrength * 0.34 * lensEnergy;
       } else {
         // swirl
-        float angle = falloff * uPointerStrength * 1.4 * lensEnergy;
+        float angle = curvedFalloff * uPointerStrength * 2.1 * lensEnergy;
         float s = sin(angle);
         float c = cos(angle);
         vec2 rotated = vec2(deltaAspect.x * c - deltaAspect.y * s, deltaAspect.x * s + deltaAspect.y * c);
@@ -125,7 +126,7 @@ const FRAGMENT_SHADER = /* glsl */ `
       }
 
       if (uRipple > 0.5) {
-        float wave = sin(dist * 34.0 - t * 4.5) * 0.0055 * falloff * lensEnergy;
+        float wave = sin(dist * 28.0 - t * 5.0) * 0.011 * falloff * lensEnergy;
         lensOffset += dir * wave;
       }
       lensOffset.x /= max(0.1, uAspect);
@@ -177,11 +178,11 @@ export const WarpText: React.FC<WarpTextProps> = ({
   warpScale = 2.0,
   speed = 0.65,
   lens = 'bulge',
-  pointerInfluence = 0.44,
-  pointerStrength = 0.36,
-  idleDrift = 0.22,
-  refraction = 0.008,
-  chromatic = 0.28,
+  pointerInfluence = 0.85,
+  pointerStrength = 0.68,
+  idleDrift = 0.24,
+  refraction = 0.011,
+  chromatic = 0.42,
   ripple = true,
   clickRipple = true,
   align = 'left',
@@ -348,15 +349,25 @@ export const WarpText: React.FC<WarpTextProps> = ({
         );
       };
 
-      const onPointerEnter = (e: PointerEvent) => {
-        targetActive = 1;
-        updatePointerFromEvent(e);
+      const onWindowPointerMove = (e: PointerEvent) => {
+        const rect = container.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const padX = 28;
+        const padY = 40;
+        const insideProximity =
+          e.clientX >= rect.left - padX &&
+          e.clientX <= rect.right + padX &&
+          e.clientY >= rect.top - padY &&
+          e.clientY <= rect.bottom + padY;
+
+        if (insideProximity) {
+          targetActive = 1;
+          updatePointerFromEvent(e);
+        } else {
+          targetActive = 0;
+        }
       };
-      const onPointerMove = (e: PointerEvent) => {
-        targetActive = 1;
-        updatePointerFromEvent(e);
-      };
-      const onPointerLeave = () => {
+      const onPointerLeaveWindow = () => {
         targetActive = 0;
       };
       const onPointerDown = (e: PointerEvent) => {
@@ -366,17 +377,16 @@ export const WarpText: React.FC<WarpTextProps> = ({
         program.uniforms.uClickTime.value = (performance.now() - startTs) / 1000;
       };
 
-      container.addEventListener('pointerenter', onPointerEnter);
-      container.addEventListener('pointermove', onPointerMove);
-      container.addEventListener('pointerleave', onPointerLeave);
+      window.addEventListener('pointermove', onWindowPointerMove, { passive: true });
+      document.addEventListener('pointerleave', onPointerLeaveWindow);
       container.addEventListener('pointerdown', onPointerDown);
 
       const tick = (now: number) => {
         if (disposed) return;
         const elapsed = (now - startTs) / 1000;
-        currentPointer[0] += (targetPointer[0] - currentPointer[0]) * 0.16;
-        currentPointer[1] += (targetPointer[1] - currentPointer[1]) * 0.16;
-        currentActive += (targetActive - currentActive) * 0.12;
+        currentPointer[0] += (targetPointer[0] - currentPointer[0]) * 0.26;
+        currentPointer[1] += (targetPointer[1] - currentPointer[1]) * 0.26;
+        currentActive += (targetActive - currentActive) * 0.22;
 
         program.uniforms.uTime.value = elapsed;
         program.uniforms.uPointer.value = [currentPointer[0], currentPointer[1]];
@@ -392,9 +402,8 @@ export const WarpText: React.FC<WarpTextProps> = ({
         disposed = true;
         cancelAnimationFrame(rafId);
         ro.disconnect();
-        container.removeEventListener('pointerenter', onPointerEnter);
-        container.removeEventListener('pointermove', onPointerMove);
-        container.removeEventListener('pointerleave', onPointerLeave);
+        window.removeEventListener('pointermove', onWindowPointerMove);
+        document.removeEventListener('pointerleave', onPointerLeaveWindow);
         container.removeEventListener('pointerdown', onPointerDown);
         try {
           gl.getExtension('WEBGL_LOST_CONTEXT')?.loseContext();
