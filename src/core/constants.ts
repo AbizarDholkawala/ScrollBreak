@@ -7,7 +7,9 @@ export const STORAGE_KEYS = {
 } as const;
 
 export const MIN_LIMIT = 5;
-export const MAX_LIMIT = 10;
+export const MAX_LIMIT = 20;
+export const LIMIT_STEP = 5;
+export const LIMIT_OPTIONS = [5, 10, 15, 20] as const;
 export const STRICT_LIMIT = 5;
 export const MIN_COOLDOWN_MINUTES = 5;
 export const MAX_COOLDOWN_MINUTES = 120;
@@ -15,7 +17,7 @@ export const MAX_COOLDOWN_MINUTES = 120;
 export const DEFAULT_SETTINGS: ScrollBreakSettings = {
   enabled: true,
   limitMode: 'custom',
-  customLimit: 7,
+  customLimit: 10,
   counterMode: 'separate',
   cooldownMinutes: 30,
   dailyResetEnabled: true,
@@ -30,10 +32,12 @@ export const DEFAULT_SETTINGS: ScrollBreakSettings = {
     instagram: 'top-left',
     youtube: 'bottom-right',
   },
-  detectInstagramHomeFeed: false,
+  detectInstagramHomeFeed: true,
   strictHomeRedirect: false,
-  hideYoutubeHomeShorts: false,
-  blockYoutubeHomeShortsClick: true,
+  hideInstagramExploreReels: true,
+  blockInstagramExploreAutoplay: true,
+  hideYoutubeHomeShorts: true,
+  blockYoutubeHomeShortsClick: false,
   preWarningThreshold: 2,
   accentTheme: 'amber',
 };

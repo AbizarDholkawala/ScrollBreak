@@ -1,5 +1,6 @@
 import {
   DEFAULT_SETTINGS,
+  LIMIT_STEP,
   MAX_COOLDOWN_MINUTES,
   MAX_LIMIT,
   MIN_COOLDOWN_MINUTES,
@@ -41,6 +42,12 @@ function isValidHudPosition(value: unknown): value is ScrollBreakSettings['hudPo
   );
 }
 
+function snapCustomLimit(value: number): number {
+  const num = Number.isFinite(value) ? value : DEFAULT_SETTINGS.customLimit;
+  const clamped = Math.min(MAX_LIMIT, Math.max(MIN_LIMIT, num));
+  return Math.min(MAX_LIMIT, Math.max(MIN_LIMIT, Math.round(clamped / LIMIT_STEP) * LIMIT_STEP));
+}
+
 export function sanitizeSettings(
   partial?: Partial<ScrollBreakSettings> | null,
 ): ScrollBreakSettings {
@@ -57,10 +64,7 @@ export function sanitizeSettings(
     },
   };
 
-  merged.customLimit = Math.min(
-    MAX_LIMIT,
-    Math.max(MIN_LIMIT, Math.round(Number(merged.customLimit) || DEFAULT_SETTINGS.customLimit)),
-  );
+  merged.customLimit = snapCustomLimit(Number(merged.customLimit) || DEFAULT_SETTINGS.customLimit);
   merged.cooldownMinutes = Math.min(
     MAX_COOLDOWN_MINUTES,
     Math.max(
@@ -92,9 +96,26 @@ export function sanitizeSettings(
     merged.hudPositions.youtube = DEFAULT_SETTINGS.hudPositions.youtube;
   }
 
-  merged.detectInstagramHomeFeed = Boolean(merged.detectInstagramHomeFeed);
-  merged.strictHomeRedirect = Boolean(merged.strictHomeRedirect);
-  merged.hideYoutubeHomeShorts = Boolean(merged.hideYoutubeHomeShorts);
+  merged.detectInstagramHomeFeed =
+    partial?.detectInstagramHomeFeed === undefined
+      ? DEFAULT_SETTINGS.detectInstagramHomeFeed
+      : Boolean(partial.detectInstagramHomeFeed);
+  merged.strictHomeRedirect =
+    partial?.strictHomeRedirect === undefined
+      ? DEFAULT_SETTINGS.strictHomeRedirect
+      : Boolean(partial.strictHomeRedirect);
+  merged.hideInstagramExploreReels =
+    partial?.hideInstagramExploreReels === undefined
+      ? DEFAULT_SETTINGS.hideInstagramExploreReels
+      : Boolean(partial.hideInstagramExploreReels);
+  merged.blockInstagramExploreAutoplay =
+    partial?.blockInstagramExploreAutoplay === undefined
+      ? DEFAULT_SETTINGS.blockInstagramExploreAutoplay
+      : Boolean(partial.blockInstagramExploreAutoplay);
+  merged.hideYoutubeHomeShorts =
+    partial?.hideYoutubeHomeShorts === undefined
+      ? DEFAULT_SETTINGS.hideYoutubeHomeShorts
+      : Boolean(partial.hideYoutubeHomeShorts);
   merged.blockYoutubeHomeShortsClick =
     partial?.blockYoutubeHomeShortsClick === undefined
       ? DEFAULT_SETTINGS.blockYoutubeHomeShortsClick
@@ -107,7 +128,7 @@ export function getEffectiveLimit(settings: ScrollBreakSettings): number {
   if (settings.limitMode === 'strict') {
     return STRICT_LIMIT;
   }
-  return Math.min(MAX_LIMIT, Math.max(MIN_LIMIT, Math.round(settings.customLimit)));
+  return snapCustomLimit(settings.customLimit);
 }
 
 export function createEmptyBucket(nowMs: number = Date.now()): SessionBucket {

@@ -2,12 +2,64 @@ import { BasePlatformAdapter } from './base';
 import {
   ChatSafeStateMachine,
   classifyInstagramPath,
+  extractDirectThreadPath,
   isInstagramDirectPath,
+  isInstagramExplorePath,
 } from './instagramState';
 import type { PlatformId } from '../../types';
 
 const CONSUMED_EXEMPT_SESSION_KEY = 'scrollbreak_ig_consumed_exempts';
 const HOME_UNAVAILABLE_NOTICE_KEY = 'scrollbreak_ig_home_unavailable_at';
+const LAST_DIRECT_THREAD_KEY = 'scrollbreak_ig_last_direct_thread';
+const IG_HIDE_EXPLORE_REELS_STYLE_ID = 'scrollbreak-ig-hide-explore-reels';
+const IG_EXPLORE_HIDDEN_ATTR = 'data-scrollbreak-explore-hidden';
+
+export function isExploreReelLink(el: Element | null): boolean {
+  if (!el) return false;
+  const anchor = el.closest('a[href]');
+  if (!anchor) return false;
+  if (anchor.closest('nav, form, [role="dialog"], [role="listbox"]')) {
+    return false;
+  }
+  const href = anchor.getAttribute('href') ?? '';
+  if (/\/(?:reel|reels)\//i.test(href)) {
+    return true;
+  }
+  if (/\/p\//i.test(href)) {
+    return Boolean(
+      anchor.querySelector('video, svg[aria-label="Reel"], svg[aria-label="Clip"]'),
+    );
+  }
+  return false;
+}
+
+export function isExploreGridMediaLink(el: Element | null): boolean {
+  if (!el) return false;
+  const anchor = el.closest('a[href]');
+  if (!anchor) return false;
+  if (anchor.closest('nav, form, [role="dialog"], [role="listbox"]')) {
+    return false;
+  }
+  const href = anchor.getAttribute('href') ?? '';
+  return /\/(?:reel|reels|p)\//i.test(href);
+}
+
+function loadLastDirectThread(): string | null {
+  try {
+    const raw = window.sessionStorage.getItem(LAST_DIRECT_THREAD_KEY);
+    return raw ? extractDirectThreadPath(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveLastDirectThread(threadPath: string): void {
+  try {
+    window.sessionStorage.setItem(LAST_DIRECT_THREAD_KEY, threadPath);
+  } catch {
+    // Ignore storage unavailability
+  }
+}
 
 function markHomeUnavailableNotice(): void {
   try {
@@ -85,6 +137,9 @@ export class InstagramAdapter extends BasePlatformAdapter {
   private homeArticleCounter = 0;
 
   private activeFeedObserver: MutationObserver | null = null;
+  private exploreObserver: MutationObserver | null = null;
+  private exploreScanTimer: number | null = null;
+  private exploreToastActive = false;
   private homeMutationObserver: MutationObserver | null = null;
   private homeIntersectionObserver: IntersectionObserver | null = null;
   private observedHomeArticles = new WeakSet<Element>();
@@ -96,6 +151,11 @@ export class InstagramAdapter extends BasePlatformAdapter {
 
   private activeReelDomVideo: HTMLVideoElement | null = null;
   private activeReelDomSrc = '';
+  private lastCountedDomVideo: HTMLVideoElement | null = null;
+  private lastCountedDomSrc = '';
+  private lastCountedWasDomKey = false;
+  private lastDirectThreadPath: string | null = loadLastDirectThread();
+  private followUpTimers: number[] = [];
   private lastEvaluatedReelKey: string | null = null;
   private lastRecordedDmVisitKey: string | null = null;
   private lastBlockedReelKey: string | null = null;
@@ -106,6 +166,9 @@ export class InstagramAdapter extends BasePlatformAdapter {
     document.addEventListener('click', this.handleCaptureInteraction, true);
     document.addEventListener('wheel', this.handleWheel, { capture: true, passive: true });
     document.addEventListener('keydown', this.handleKeyDown, true);
+    document.addEventListener('play', this.handleExploreMediaEvent, true);
+    document.addEventListener('mouseenter', this.handleExploreHoverEvent, true);
+    document.addEventListener('pointerenter', this.handleExploreHoverEvent, true);
   }
 
   onDestroy(): void {
@@ -113,8 +176,12 @@ export class InstagramAdapter extends BasePlatformAdapter {
     document.removeEventListener('click', this.handleCaptureInteraction, true);
     document.removeEventListener('wheel', this.handleWheel, true);
     document.removeEventListener('keydown', this.handleKeyDown, true);
+    document.removeEventListener('play', this.handleExploreMediaEvent, true);
+    document.removeEventListener('mouseenter', this.handleExploreHoverEvent, true);
+    document.removeEventListener('pointerenter', this.handleExploreHoverEvent, true);
     this.stopFeedObserver();
     this.stopHomeFeedObservers();
+    this.stopExploreGuard();
     if (this.toastTimer !== null) {
       window.clearTimeout(this.toastTimer);
       this.toastTimer = null;
@@ -126,14 +193,31 @@ export class InstagramAdapter extends BasePlatformAdapter {
     const isInitialLoad = prevUrl === null;
 
     if (isInstagramDirectPath(currentUrl.pathname)) {
+      const threadPath = extractDirectThreadPath(currentUrl.pathname);
+      if (threadPath) {
+        this.lastDirectThreadPath = threadPath;
+        saveLastDirectThread(threadPath);
+      } else {
+        this.lastDirectThreadPath = null;
+        try {
+          window.sessionStorage.removeItem(LAST_DIRECT_THREAD_KEY);
+        } catch {
+          // Ignore storage unavailability
+        }
+      }
       this.lastEvaluatedReelKey = null;
       this.lastRecordedDmVisitKey = null;
       this.lastBlockedReelKey = null;
       this.isLockedOnCurrentRoute = false;
       this.activeReelDomVideo = null;
       this.activeReelDomSrc = '';
+      this.lastCountedDomVideo = null;
+      this.lastCountedDomSrc = '';
+      this.lastCountedWasDomKey = false;
+      this.clearFollowUpTimers();
       this.stopFeedObserver();
       this.stopHomeFeedObservers();
+      this.stopExploreGuard();
       this.releaseMediaLock();
       this.stateMachine.onRouteEnter({
         pathname: currentUrl.pathname,
@@ -145,6 +229,14 @@ export class InstagramAdapter extends BasePlatformAdapter {
         this.ctx.hideOverlay();
       }
       return;
+    }
+
+    if (isInitialLoad && document.referrer) {
+      const refThread = extractDirectThreadPath(document.referrer);
+      if (refThread) {
+        this.lastDirectThreadPath = refThread;
+        saveLastDirectThread(refThread);
+      }
     }
 
     const evaluation = this.stateMachine.onRouteEnter({
@@ -163,6 +255,7 @@ export class InstagramAdapter extends BasePlatformAdapter {
       this.activeReelDomSrc = '';
       this.stopFeedObserver();
       this.stopHomeFeedObservers();
+      this.stopExploreGuard();
       this.releaseMediaLock();
       this.ctx.hideOverlay();
       return;
@@ -171,10 +264,24 @@ export class InstagramAdapter extends BasePlatformAdapter {
     if (!settings.enabled || !settings.platforms.instagram) {
       this.stopFeedObserver();
       this.stopHomeFeedObservers();
+      this.stopExploreGuard();
       this.releaseMediaLock();
       this.ctx.hideOverlay();
       return;
     }
+
+    if (evaluation.action === 'explore_page') {
+      this.stopFeedObserver();
+      this.stopHomeFeedObservers();
+      this.releaseMediaLock();
+      this.syncExploreGuard();
+      if (!this.exploreToastActive) {
+        this.ctx.hideOverlay();
+      }
+      return;
+    }
+
+    this.stopExploreGuard();
 
     if (evaluation.action === 'home_feed') {
       this.stopFeedObserver();
@@ -209,7 +316,7 @@ export class InstagramAdapter extends BasePlatformAdapter {
       return;
     }
 
-    void this.handleDoomscrollReel(resolvedKey);
+    void this.handleDoomscrollReel(resolvedKey, evaluation.reelKey === null);
   }
 
   onStateUpdated(): void {
@@ -220,6 +327,7 @@ export class InstagramAdapter extends BasePlatformAdapter {
     if (route.kind === 'direct' || route.kind === 'other') {
       this.stopFeedObserver();
       this.stopHomeFeedObservers();
+      this.stopExploreGuard();
       this.releaseMediaLock();
       if (route.kind === 'other') {
         this.ctx.hideOverlay();
@@ -231,10 +339,24 @@ export class InstagramAdapter extends BasePlatformAdapter {
       this.lastEvaluatedReelKey = null;
       this.stopFeedObserver();
       this.stopHomeFeedObservers();
+      this.stopExploreGuard();
       this.releaseMediaLock();
       this.ctx.hideOverlay();
       return;
     }
+
+    if (route.kind === 'explore') {
+      this.stopFeedObserver();
+      this.stopHomeFeedObservers();
+      this.releaseMediaLock();
+      this.syncExploreGuard();
+      if (!this.exploreToastActive) {
+        this.ctx.hideOverlay();
+      }
+      return;
+    }
+
+    this.stopExploreGuard();
 
     if (route.kind === 'home') {
       this.stopFeedObserver();
@@ -276,15 +398,20 @@ export class InstagramAdapter extends BasePlatformAdapter {
       this.isLockedOnCurrentRoute = false;
       this.releaseMediaLock();
       const key = route.id ?? this.getFallbackDomVideoKey();
-      if (key && key !== this.lastEvaluatedReelKey) {
-        void this.handleDoomscrollReel(key);
+      const currentVid = this.findPrimaryVisibleVideo();
+      const alreadyCountedCurrentVideo =
+        this.lastCountedWasDomKey &&
+        currentVid !== null &&
+        currentVid === this.lastCountedDomVideo;
+      if (key && key !== this.lastEvaluatedReelKey && !alreadyCountedCurrentVideo) {
+        void this.handleDoomscrollReel(key, route.id === null);
         return;
       }
       this.renderHudFromSnapshot();
     }
   }
 
-  private async handleDoomscrollReel(reelKey: string): Promise<void> {
+  private async handleDoomscrollReel(reelKey: string, isDomKey = false): Promise<void> {
     const settings = this.ctx.getSettings();
     if (!settings.enabled || !settings.platforms.instagram) {
       this.lastEvaluatedReelKey = null;
@@ -296,9 +423,33 @@ export class InstagramAdapter extends BasePlatformAdapter {
     }
 
     const isHomeRoute = classifyInstagramPath(location.pathname).kind === 'home';
+    let currentVid: HTMLVideoElement | null = null;
+    let currentSrc = '';
     if (!isHomeRoute) {
       this.ensureFeedObserver();
-      this.captureCurrentActiveVideo();
+      currentVid = this.findPrimaryVisibleVideo();
+      currentSrc = currentVid ? currentVid.currentSrc || currentVid.src || '' : '';
+      if (currentVid) {
+        this.activeReelDomVideo = currentVid;
+        this.activeReelDomSrc = currentSrc;
+      }
+
+      // Avoid double-counting when DOM video detection fires right before Instagram updates the URL shortcode
+      if (
+        !isDomKey &&
+        this.lastCountedWasDomKey &&
+        currentVid !== null &&
+        currentVid === this.lastCountedDomVideo &&
+        (currentSrc === this.lastCountedDomSrc || !currentSrc || !this.lastCountedDomSrc)
+      ) {
+        this.lastEvaluatedReelKey = reelKey;
+        this.lastCountedWasDomKey = false;
+        const snap = this.ctx.getSnapshot('instagram');
+        if (!snap.isLocked) {
+          this.renderHudFromSnapshot();
+          return;
+        }
+      }
     }
 
     if (this.lastEvaluatedReelKey === reelKey && !this.isLockedOnCurrentRoute) {
@@ -310,6 +461,11 @@ export class InstagramAdapter extends BasePlatformAdapter {
     }
 
     this.lastEvaluatedReelKey = reelKey;
+    if (!isHomeRoute && currentVid) {
+      this.lastCountedDomVideo = currentVid;
+      this.lastCountedDomSrc = currentSrc;
+      this.lastCountedWasDomKey = isDomKey;
+    }
     const result = await this.ctx.consumeItem('instagram', reelKey);
     const { outcome, snapshot } = result;
 
@@ -361,7 +517,7 @@ export class InstagramAdapter extends BasePlatformAdapter {
     // If URL/DOM has already advanced to a DIFFERENT reel, consume it normally (which also locks if at limit).
     if (currentId && currentId !== priorExemptId) {
       this.stateMachine.clearPendingDomScrollPast();
-      await this.handleDoomscrollReel(currentId);
+      await this.handleDoomscrollReel(currentId, route.id === null);
       return;
     }
 
@@ -378,8 +534,21 @@ export class InstagramAdapter extends BasePlatformAdapter {
       return;
     }
 
-    // Transition immediately to Doomscroll HUD; the next reel load will consume a slot.
+    // Remember the exempt reel so follow-up scans only count the NEXT reel after scroll settles.
+    const priorVid = this.findPrimaryVisibleVideo();
+    this.activeReelDomVideo = priorVid;
+    this.activeReelDomSrc = priorVid ? priorVid.currentSrc || priorVid.src || '' : '';
+    this.lastCountedDomVideo = priorVid;
+    this.lastCountedDomSrc = this.activeReelDomSrc;
+    this.lastCountedWasDomKey = false;
+    if (priorExemptId) {
+      this.lastEvaluatedReelKey = priorExemptId;
+    }
+
+    // Transition immediately to Doomscroll HUD and watch for the next reel snapping into view.
+    this.ensureFeedObserver();
     this.renderHudFromSnapshot();
+    this.scheduleFollowUpChecks();
   }
 
   private handleCaptureInteraction = (event: Event): void => {
@@ -387,27 +556,54 @@ export class InstagramAdapter extends BasePlatformAdapter {
     if (!(target instanceof Element)) return;
 
     const pathname = location.pathname;
-    if (isInstagramDirectPath(pathname)) {
-      const anchor = target.closest('a[href]');
-      const href = anchor?.getAttribute('href') ?? null;
-      const isInsideNav = Boolean(target.closest('nav'));
-      const settings = this.ctx.getSettings();
+    const settings = this.ctx.getSettings();
+    const anchor = target.closest('a[href]');
+    const href = anchor?.getAttribute('href') ?? null;
+    const isHomeOrLogoLink =
+      anchor !== null &&
+      (href === '/' ||
+        Boolean(href?.startsWith('/?')) ||
+        href === 'https://www.instagram.com/' ||
+        Boolean(href?.startsWith('https://www.instagram.com/?')) ||
+        anchor.querySelector('svg[aria-label="Home"], svg[aria-label="Instagram"]') !== null);
 
+    if (
+      event.type === 'click' &&
+      isHomeOrLogoLink &&
+      settings.enabled &&
+      settings.platforms.instagram &&
+      settings.strictHomeRedirect &&
+      this.ctx.getSnapshot('instagram').isLocked
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      const normalized = pathname.replace(/\/+$/, '');
+      if (normalized === '/direct/inbox') {
+        this.showHomeUnavailableToast();
+      } else {
+        this.redirectHomeToDirect();
+      }
+      return;
+    }
+
+    if (isInstagramExplorePath(pathname) && event.type === 'click') {
       if (
-        event.type === 'click' &&
         settings.enabled &&
         settings.platforms.instagram &&
-        settings.strictHomeRedirect &&
-        this.ctx.getSnapshot('instagram').isLocked &&
-        (href === '/' || href?.startsWith('/?') || (isInsideNav && href === '/'))
+        isExploreReelLink(anchor) &&
+        this.ctx.getSnapshot('instagram').isLocked
       ) {
         event.preventDefault();
         event.stopPropagation();
         event.stopImmediatePropagation();
-        this.showHomeUnavailableToast();
+        this.showExploreBlockedToast();
         return;
       }
+    }
 
+    if (isInstagramDirectPath(pathname)) {
+      const isInsideNav = Boolean(target.closest('nav'));
       this.stateMachine.recordClick({
         currentPathname: pathname,
         clickedHref: href,
@@ -426,7 +622,15 @@ export class InstagramAdapter extends BasePlatformAdapter {
   };
 
   private handleWheel = (event: WheelEvent): void => {
-    if (this.stateMachine.getPhase() !== 'EXEMPT') return;
+    const phase = this.stateMachine.getPhase();
+    if (phase === 'DOOMSCROLL') {
+      if (Math.abs(event.deltaY) > 10) {
+        this.scheduleFollowUpChecks();
+      }
+      return;
+    }
+
+    if (phase !== 'EXEMPT') return;
     if (event.deltaY <= 0) return;
 
     const target = event.target instanceof Element ? event.target : null;
@@ -450,15 +654,27 @@ export class InstagramAdapter extends BasePlatformAdapter {
   };
 
   private handleKeyDown = (event: KeyboardEvent): void => {
-    if (this.stateMachine.getPhase() !== 'EXEMPT') return;
     if (this.isEditableTarget(event.target)) return;
 
-    if (
+    const isNavKey =
       event.key === 'ArrowDown' ||
       event.key === 'PageDown' ||
       event.key === 'j' ||
-      event.key === 'J'
-    ) {
+      event.key === 'J';
+    const isAnyReelNavKey =
+      isNavKey ||
+      event.key === 'ArrowUp' ||
+      event.key === 'PageUp' ||
+      event.key === 'k' ||
+      event.key === 'K';
+
+    const phase = this.stateMachine.getPhase();
+    if (phase === 'DOOMSCROLL' && isAnyReelNavKey) {
+      this.scheduleFollowUpChecks();
+      return;
+    }
+
+    if (phase === 'EXEMPT' && isNavKey) {
       void this.handleScrollPastTrigger(`key-${event.key}`);
     }
   };
@@ -490,6 +706,32 @@ export class InstagramAdapter extends BasePlatformAdapter {
     return false;
   }
 
+  private handleReelScroll = (): void => {
+    if (this.domScanTimer !== null) return;
+    this.domScanTimer = window.setTimeout(() => {
+      this.domScanTimer = null;
+      this.checkActiveVideoChange();
+    }, 120);
+  };
+
+  private scheduleFollowUpChecks(): void {
+    this.clearFollowUpTimers();
+    for (const delay of [150, 450, 850]) {
+      const id = window.setTimeout(() => {
+        this.followUpTimers = this.followUpTimers.filter((t) => t !== id);
+        this.checkActiveVideoChange();
+      }, delay);
+      this.followUpTimers.push(id);
+    }
+  }
+
+  private clearFollowUpTimers(): void {
+    for (const id of this.followUpTimers) {
+      window.clearTimeout(id);
+    }
+    this.followUpTimers = [];
+  }
+
   private ensureFeedObserver(): void {
     if (this.activeFeedObserver) return;
     const root = document.body || document.documentElement;
@@ -509,6 +751,8 @@ export class InstagramAdapter extends BasePlatformAdapter {
       attributes: true,
       attributeFilter: ['src'],
     });
+    // Capture scroll events from nested Instagram Reels scroll containers
+    document.addEventListener('scroll', this.handleReelScroll, { capture: true, passive: true });
   }
 
   private stopFeedObserver(): void {
@@ -516,6 +760,8 @@ export class InstagramAdapter extends BasePlatformAdapter {
       this.activeFeedObserver.disconnect();
       this.activeFeedObserver = null;
     }
+    document.removeEventListener('scroll', this.handleReelScroll, true);
+    this.clearFollowUpTimers();
     if (this.domScanTimer !== null) {
       window.clearTimeout(this.domScanTimer);
       this.domScanTimer = null;
@@ -570,7 +816,11 @@ export class InstagramAdapter extends BasePlatformAdapter {
     if (!settings.enabled || !settings.platforms.instagram) return;
 
     const route = classifyInstagramPath(location.pathname);
-    if (route.kind === 'direct' || route.kind === 'other' || route.kind === 'home') return;
+    const shouldTrackDomSwap =
+      route.kind === 'reels_feed' ||
+      route.kind === 'reel' ||
+      (route.kind === 'post' && this.stateMachine.getPhase() !== 'NONE');
+    if (!shouldTrackDomSwap) return;
 
     const vid = this.findPrimaryVisibleVideo();
     if (!vid) return;
@@ -578,7 +828,8 @@ export class InstagramAdapter extends BasePlatformAdapter {
     const src = vid.currentSrc || vid.src || '';
     const videoChanged =
       this.activeReelDomVideo !== null &&
-      (vid !== this.activeReelDomVideo || (src && this.activeReelDomSrc && src !== this.activeReelDomSrc));
+      (vid !== this.activeReelDomVideo ||
+        (src && this.activeReelDomSrc && src !== this.activeReelDomSrc));
 
     this.activeReelDomVideo = vid;
     this.activeReelDomSrc = src;
@@ -590,17 +841,31 @@ export class InstagramAdapter extends BasePlatformAdapter {
       return;
     }
 
-    if (route.kind === 'reels_feed') {
-      const domKey = this.getFallbackDomVideoKey();
-      if (domKey && domKey !== this.lastEvaluatedReelKey) {
-        void this.handleDoomscrollReel(domKey);
-      }
+    const domKey = this.getFallbackDomVideoKey();
+    if (domKey && domKey !== this.lastEvaluatedReelKey) {
+      void this.handleDoomscrollReel(domKey, true);
     }
+  }
+
+  private getDirectExitTarget(): { label: string; href: string } {
+    const route = classifyInstagramPath(location.pathname);
+    // Home feed lockouts always return to the DMs inbox (never a specific last-opened chat).
+    if (route.kind !== 'home' && this.lastDirectThreadPath) {
+      return {
+        label: 'Back to Chat',
+        href: this.lastDirectThreadPath,
+      };
+    }
+    return {
+      label: 'Go to DMs',
+      href: '/direct/inbox/',
+    };
   }
 
   private renderExemptHud(reelId: string | null): void {
     const settings = this.ctx.getSettings();
     const snap = this.ctx.getSnapshot('instagram');
+    const exit = this.getDirectExitTarget();
     this.ctx.renderOverlay({
       visible: settings.showHudPill,
       platform: 'instagram',
@@ -615,14 +880,15 @@ export class InstagramAdapter extends BasePlatformAdapter {
       accentTheme: settings.accentTheme,
       hudPosition: settings.hudPositions.instagram,
       exemptReelId: reelId,
-      primaryExitLabel: 'Go to DMs',
-      primaryExitHref: '/direct/inbox/',
+      primaryExitLabel: exit.label,
+      primaryExitHref: exit.href,
     });
   }
 
   private renderHudFromSnapshot(): void {
     const settings = this.ctx.getSettings();
     const snap = this.ctx.getSnapshot('instagram');
+    const exit = this.getDirectExitTarget();
     this.ctx.renderOverlay({
       visible: settings.showHudPill,
       platform: 'instagram',
@@ -636,13 +902,14 @@ export class InstagramAdapter extends BasePlatformAdapter {
       counterMode: settings.counterMode,
       accentTheme: settings.accentTheme,
       hudPosition: settings.hudPositions.instagram,
-      primaryExitLabel: 'Go to DMs',
-      primaryExitHref: '/direct/inbox/',
+      primaryExitLabel: exit.label,
+      primaryExitHref: exit.href,
     });
   }
 
   private renderLockedOverlay(snap: ReturnType<typeof this.ctx.getSnapshot>): void {
     const settings = this.ctx.getSettings();
+    const exit = this.getDirectExitTarget();
     this.ctx.renderOverlay({
       visible: true,
       platform: 'instagram',
@@ -656,8 +923,8 @@ export class InstagramAdapter extends BasePlatformAdapter {
       counterMode: settings.counterMode,
       accentTheme: settings.accentTheme,
       hudPosition: settings.hudPositions.instagram,
-      primaryExitLabel: 'Go to DMs',
-      primaryExitHref: '/direct/inbox/',
+      primaryExitLabel: exit.label,
+      primaryExitHref: exit.href,
     });
   }
 
@@ -699,6 +966,12 @@ export class InstagramAdapter extends BasePlatformAdapter {
   private redirectHomeToDirect(): void {
     this.stopHomeFeedObservers();
     this.engageMediaLock();
+    this.lastDirectThreadPath = null;
+    try {
+      window.sessionStorage.removeItem(LAST_DIRECT_THREAD_KEY);
+    } catch {
+      // Ignore storage unavailability
+    }
     markHomeUnavailableNotice();
     this.ctx.navigateTo('/direct/inbox/');
   }
@@ -854,5 +1127,182 @@ export class InstagramAdapter extends BasePlatformAdapter {
     if (postKey !== this.lastEvaluatedReelKey) {
       void this.handleDoomscrollReel(postKey);
     }
+  }
+
+  private handleExploreMediaEvent = (event: Event): void => {
+    const settings = this.ctx.getSettings();
+    const shouldBlockAutoplay =
+      settings.blockInstagramExploreAutoplay || settings.hideInstagramExploreReels;
+    if (!settings.enabled || !settings.platforms.instagram || !shouldBlockAutoplay) {
+      return;
+    }
+    if (!isInstagramExplorePath(location.pathname)) return;
+    const target = event.target;
+    if (target instanceof HTMLMediaElement && target.closest('main')) {
+      target.muted = true;
+      target.pause();
+    }
+  };
+
+  private handleExploreHoverEvent = (event: Event): void => {
+    const settings = this.ctx.getSettings();
+    const shouldBlockAutoplay =
+      settings.blockInstagramExploreAutoplay || settings.hideInstagramExploreReels;
+    if (!settings.enabled || !settings.platforms.instagram || !shouldBlockAutoplay) {
+      return;
+    }
+    if (!isInstagramExplorePath(location.pathname)) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const tile = target.closest('main a[href*="/reel/"], main a[href*="/reels/"], main a[href*="/p/"]');
+    if (!tile) return;
+    tile.querySelectorAll<HTMLVideoElement>('video').forEach((v) => {
+      v.muted = true;
+      v.pause();
+    });
+  };
+
+  private syncExploreGuard(): void {
+    const settings = this.ctx.getSettings();
+    const onExplore =
+      settings.enabled &&
+      settings.platforms.instagram &&
+      isInstagramExplorePath(location.pathname);
+    const shouldHideGrid = onExplore && settings.hideInstagramExploreReels;
+    const shouldBlockAutoplay = onExplore && settings.blockInstagramExploreAutoplay;
+
+    if (!shouldHideGrid && !shouldBlockAutoplay) {
+      this.stopExploreGuard();
+      return;
+    }
+
+    if (shouldHideGrid) {
+      if (!document.getElementById(IG_HIDE_EXPLORE_REELS_STYLE_ID)) {
+        const style = document.createElement('style');
+        style.id = IG_HIDE_EXPLORE_REELS_STYLE_ID;
+        style.textContent = `
+          main a[href*="/reel/"],
+          main a[href*="/reels/"],
+          main a[href*="/p/"],
+          [${IG_EXPLORE_HIDDEN_ATTR}="true"] {
+            display: none !important;
+            visibility: hidden !important;
+            pointer-events: none !important;
+          }
+        `;
+        (document.head || document.documentElement)?.appendChild(style);
+      }
+    } else {
+      document.getElementById(IG_HIDE_EXPLORE_REELS_STYLE_ID)?.remove();
+      document.querySelectorAll(`[${IG_EXPLORE_HIDDEN_ATTR}="true"]`).forEach((el) => {
+        el.removeAttribute(IG_EXPLORE_HIDDEN_ATTR);
+      });
+    }
+
+    this.applyExploreDomGuards(shouldHideGrid, shouldBlockAutoplay || shouldHideGrid);
+
+    if (!this.exploreObserver) {
+      const root = document.querySelector('main') || document.body || document.documentElement;
+      if (!root) return;
+      this.exploreObserver = new MutationObserver(() => {
+        if (this.exploreScanTimer !== null) return;
+        this.exploreScanTimer = window.setTimeout(() => {
+          this.exploreScanTimer = null;
+          const cur = this.ctx.getSettings();
+          this.applyExploreDomGuards(
+            cur.hideInstagramExploreReels,
+            cur.blockInstagramExploreAutoplay || cur.hideInstagramExploreReels,
+          );
+        }, 120);
+      });
+      this.exploreObserver.observe(root, { childList: true, subtree: true });
+    }
+  }
+
+  private applyExploreDomGuards(hideGrid: boolean, pauseVideos: boolean): void {
+    const main = document.querySelector('main');
+    if (!main) return;
+
+    if (hideGrid) {
+      main.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((anchor) => {
+        if (!isExploreGridMediaLink(anchor)) return;
+        anchor.setAttribute(IG_EXPLORE_HIDDEN_ATTR, 'true');
+
+        // Walk up to collapse the entire Explore recommendation grid container
+        // while stopping before <main> or any ancestor holding the Search bar/results.
+        let highestSafe: HTMLElement | null = null;
+        let cur = anchor.parentElement;
+        while (cur && cur !== main && cur !== document.body) {
+          const containsSearchOrNav =
+            cur.querySelector(
+              'input, textarea, form, nav, [role="search"], [role="listbox"], [role="dialog"]',
+            ) !== null;
+          if (containsSearchOrNav) break;
+          highestSafe = cur;
+          cur = cur.parentElement;
+        }
+
+        if (highestSafe) {
+          highestSafe.setAttribute(IG_EXPLORE_HIDDEN_ATTR, 'true');
+        }
+      });
+    }
+
+    if (pauseVideos) {
+      main.querySelectorAll<HTMLVideoElement>('video').forEach((video) => {
+        if (video.closest('[role="dialog"], form')) return;
+        video.muted = true;
+        video.pause();
+      });
+    }
+  }
+
+  private stopExploreGuard(): void {
+    document.getElementById(IG_HIDE_EXPLORE_REELS_STYLE_ID)?.remove();
+    document.querySelectorAll(`[${IG_EXPLORE_HIDDEN_ATTR}="true"]`).forEach((el) => {
+      el.removeAttribute(IG_EXPLORE_HIDDEN_ATTR);
+    });
+    if (this.exploreObserver) {
+      this.exploreObserver.disconnect();
+      this.exploreObserver = null;
+    }
+    if (this.exploreScanTimer !== null) {
+      window.clearTimeout(this.exploreScanTimer);
+      this.exploreScanTimer = null;
+    }
+  }
+
+  private showExploreBlockedToast(): void {
+    const settings = this.ctx.getSettings();
+    const snap = this.ctx.getSnapshot('instagram');
+    if (this.toastTimer !== null) {
+      window.clearTimeout(this.toastTimer);
+    }
+    this.exploreToastActive = true;
+    this.ctx.renderOverlay({
+      visible: true,
+      platform: 'instagram',
+      platformLabel: this.platformLabel,
+      shortTag: this.shortTag,
+      mode: 'toast',
+      used: snap.used,
+      limit: snap.limit,
+      remaining: snap.remaining,
+      lockedUntil: snap.lockedUntil,
+      counterMode: settings.counterMode,
+      accentTheme: settings.accentTheme,
+      hudPosition: settings.hudPositions.instagram,
+      toastTitle: 'Reels blocked on Search',
+      toastSubtitle: 'Session quota exhausted. Profile search stays available.',
+      primaryExitLabel: 'Go to DMs',
+      primaryExitHref: '/direct/inbox/',
+    });
+    this.toastTimer = window.setTimeout(() => {
+      this.toastTimer = null;
+      this.exploreToastActive = false;
+      if (isInstagramExplorePath(location.pathname)) {
+        this.ctx.hideOverlay();
+      }
+    }, 3200);
   }
 }

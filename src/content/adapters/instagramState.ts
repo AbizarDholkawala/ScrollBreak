@@ -1,6 +1,6 @@
 import type { ChatSafePhase } from '../../types';
 
-export type InstagramRouteKind = 'direct' | 'reel' | 'reels_feed' | 'home' | 'post' | 'other';
+export type InstagramRouteKind = 'direct' | 'reel' | 'reels_feed' | 'home' | 'explore' | 'post' | 'other';
 
 export interface InstagramRouteInfo {
   kind: InstagramRouteKind;
@@ -12,6 +12,24 @@ export function isInstagramDirectPath(pathname: string): boolean {
   return pathname === '/direct' || pathname.startsWith('/direct/');
 }
 
+export function isInstagramExplorePath(pathname: string): boolean {
+  return pathname === '/explore' || pathname.startsWith('/explore/');
+}
+
+export function extractDirectThreadPath(urlOrPath: string): string | null {
+  if (!urlOrPath) return null;
+  try {
+    const u = new URL(urlOrPath, 'https://www.instagram.com');
+    if (!u.hostname.includes('instagram.com')) return null;
+    if (/^\/direct\/t\/[^/]+/.test(u.pathname)) {
+      return u.pathname.endsWith('/') ? u.pathname : `${u.pathname}/`;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function classifyInstagramPath(pathname: string): InstagramRouteInfo {
   if (pathname === '/' || pathname === '') {
     return { kind: 'home', id: null, hasExplicitId: false };
@@ -19,6 +37,10 @@ export function classifyInstagramPath(pathname: string): InstagramRouteInfo {
 
   if (isInstagramDirectPath(pathname)) {
     return { kind: 'direct', id: null, hasExplicitId: false };
+  }
+
+  if (isInstagramExplorePath(pathname)) {
+    return { kind: 'explore', id: null, hasExplicitId: false };
   }
 
   const reelMatch = pathname.match(/^\/reel\/([A-Za-z0-9_-]+)/);
@@ -62,6 +84,7 @@ export interface DirectClickContext {
 export type RouteEvaluationResult =
   | { action: 'ignore' }
   | { action: 'home_feed' }
+  | { action: 'explore_page' }
   | { action: 'enter_exempt'; reelId: string; isFreshExempt: boolean }
   | { action: 'stay_exempt'; reelId: string }
   | { action: 'count_or_block'; reelKey: string | null; expiredFromExempt: boolean };
@@ -146,6 +169,14 @@ export class ChatSafeStateMachine {
       this.pendingDomScrollPast = false;
       this.pendingDirectClick = null;
       return { action: 'home_feed' };
+    }
+
+    if (route.kind === 'explore') {
+      this.phase = 'NONE';
+      this.exemptReelId = null;
+      this.pendingDomScrollPast = false;
+      this.pendingDirectClick = null;
+      return { action: 'explore_page' };
     }
 
     const clickFresh =

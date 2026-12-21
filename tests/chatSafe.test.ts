@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ChatSafeStateMachine,
   classifyInstagramPath,
+  extractDirectThreadPath,
 } from '../src/content/adapters/instagramState';
 
 describe('Instagram Chat-Safe Mode state machine', () => {
@@ -182,5 +183,20 @@ describe('Instagram Chat-Safe Mode state machine', () => {
       reelKey: 'NO_SAFE',
       expiredFromExempt: false,
     });
+  });
+
+  it('extracts exact DM thread paths and rejects main inbox path', () => {
+    expect(extractDirectThreadPath('/direct/t/178421234567890/')).toBe(
+      '/direct/t/178421234567890/',
+    );
+    expect(extractDirectThreadPath('/direct/t/178421234567890')).toBe(
+      '/direct/t/178421234567890/',
+    );
+    expect(
+      extractDirectThreadPath('https://www.instagram.com/direct/t/999888/?entry=1'),
+    ).toBe('/direct/t/999888/');
+    expect(extractDirectThreadPath('/direct/inbox/')).toBeNull();
+    expect(extractDirectThreadPath('/reels/')).toBeNull();
+    expect(extractDirectThreadPath('https://example.com/direct/t/123/')).toBeNull();
   });
 });

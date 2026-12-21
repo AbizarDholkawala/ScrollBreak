@@ -50,27 +50,35 @@ describe('Home feed doomscroll protection', () => {
   });
 
   it('defaults and sanitizes Home feed guard settings properly', () => {
-    expect(DEFAULT_SETTINGS.detectInstagramHomeFeed).toBe(false);
+    expect(DEFAULT_SETTINGS.chatSafeMode).toBe(true);
+    expect(DEFAULT_SETTINGS.hideInstagramExploreReels).toBe(true);
+    expect(DEFAULT_SETTINGS.blockInstagramExploreAutoplay).toBe(true);
+    expect(DEFAULT_SETTINGS.detectInstagramHomeFeed).toBe(true);
     expect(DEFAULT_SETTINGS.strictHomeRedirect).toBe(false);
-    expect(DEFAULT_SETTINGS.hideYoutubeHomeShorts).toBe(false);
-    expect(DEFAULT_SETTINGS.blockYoutubeHomeShortsClick).toBe(true);
+    expect(DEFAULT_SETTINGS.hideYoutubeHomeShorts).toBe(true);
+    expect(DEFAULT_SETTINGS.blockYoutubeHomeShortsClick).toBe(false);
 
     const sanitized = sanitizeSettings({});
-    expect(sanitized.detectInstagramHomeFeed).toBe(false);
+    expect(sanitized.chatSafeMode).toBe(true);
+    expect(sanitized.hideInstagramExploreReels).toBe(true);
+    expect(sanitized.blockInstagramExploreAutoplay).toBe(true);
+    expect(sanitized.detectInstagramHomeFeed).toBe(true);
     expect(sanitized.strictHomeRedirect).toBe(false);
-    expect(sanitized.hideYoutubeHomeShorts).toBe(false);
-    expect(sanitized.blockYoutubeHomeShortsClick).toBe(true);
+    expect(sanitized.hideYoutubeHomeShorts).toBe(true);
+    expect(sanitized.blockYoutubeHomeShortsClick).toBe(false);
 
     const overridden = sanitizeSettings({
-      detectInstagramHomeFeed: true,
+      detectInstagramHomeFeed: false,
       strictHomeRedirect: true,
-      hideYoutubeHomeShorts: true,
-      blockYoutubeHomeShortsClick: false,
+      hideYoutubeHomeShorts: false,
+      blockYoutubeHomeShortsClick: true,
+      blockInstagramExploreAutoplay: false,
     });
-    expect(overridden.detectInstagramHomeFeed).toBe(true);
+    expect(overridden.detectInstagramHomeFeed).toBe(false);
     expect(overridden.strictHomeRedirect).toBe(true);
-    expect(overridden.hideYoutubeHomeShorts).toBe(true);
-    expect(overridden.blockYoutubeHomeShortsClick).toBe(false);
+    expect(overridden.hideYoutubeHomeShorts).toBe(false);
+    expect(overridden.blockYoutubeHomeShortsClick).toBe(true);
+    expect(overridden.blockInstagramExploreAutoplay).toBe(false);
   });
 
   it('identifies YouTube Home Shorts cards while ignoring sidebar guide links', () => {

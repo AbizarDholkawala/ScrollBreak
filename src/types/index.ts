@@ -10,7 +10,7 @@ export type HudPosition = 'top-right' | 'top-left' | 'bottom-left' | 'bottom-rig
 export interface ScrollBreakSettings {
   enabled: boolean;
   limitMode: LimitMode;
-  customLimit: number; // 5..10
+  customLimit: number; // 5, 10, 15, 20
   counterMode: CounterMode;
   cooldownMinutes: number; // 5..120, default 30
   dailyResetEnabled: boolean;
@@ -27,6 +27,8 @@ export interface ScrollBreakSettings {
   };
   detectInstagramHomeFeed: boolean;
   strictHomeRedirect: boolean;
+  hideInstagramExploreReels: boolean;
+  blockInstagramExploreAutoplay: boolean;
   hideYoutubeHomeShorts: boolean;
   blockYoutubeHomeShortsClick: boolean;
   preWarningThreshold: number; // default 2

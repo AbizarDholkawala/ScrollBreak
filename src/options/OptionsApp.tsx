@@ -148,9 +148,9 @@ export const OptionsApp: React.FC = () => {
               accentColor={accentHex}
               warpStrength={0.025}
               warpScale={1.8}
-              pointerInfluence={0.42}
-              pointerStrength={0.38}
-              chromatic={0.28}
+              pointerInfluence={0.9}
+              pointerStrength={0.72}
+              chromatic={0.45}
             />
 
             <p className="text-[13px] text-[#A1A1AA] max-w-xl">
@@ -302,7 +302,7 @@ export const OptionsApp: React.FC = () => {
                 <label className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#A1A1AA]">
                   DOOMSCROLL CAP PER SESSION
                 </label>
-                <span className="font-mono text-[10px] text-[#71717A]">5 – 10 scrolls</span>
+                <span className="font-mono text-[10px] text-[#71717A]">5 – 20 scrolls</span>
               </div>
               <LimitControl
                 limitMode={settings.limitMode}
@@ -580,10 +580,48 @@ export const OptionsApp: React.FC = () => {
                           <div className="flex items-center justify-between gap-3">
                             <div>
                               <div className="text-[12px] font-medium text-[#F4F4F5]">
+                                Hide Explore / Search Reels
+                              </div>
+                              <p className="text-[10px] text-[#71717A]">
+                                Hides the Explore grid on <code className="font-mono text-[#A1A1AA]">/explore/*</code> while keeping profile search functional.
+                              </p>
+                            </div>
+                            <IndustrialToggle
+                              checked={settings.hideInstagramExploreReels}
+                              accentTheme={settings.accentTheme}
+                              ariaLabel="Toggle hiding Instagram Explore and Search Reels"
+                              onChange={(hideInstagramExploreReels) =>
+                                void updateSettings({ hideInstagramExploreReels })
+                              }
+                            />
+                          </div>
+
+                          <div className="flex items-center justify-between gap-3">
+                            <div>
+                              <div className="text-[12px] font-medium text-[#F4F4F5]">
+                                Block Search Reels Autoplay
+                              </div>
+                              <p className="text-[10px] text-[#71717A]">
+                                Prevents Reels on <code className="font-mono text-[#A1A1AA]">/explore/*</code> from autoplaying on hover even when visible.
+                              </p>
+                            </div>
+                            <IndustrialToggle
+                              checked={settings.blockInstagramExploreAutoplay}
+                              accentTheme={settings.accentTheme}
+                              ariaLabel="Toggle blocking autoplay on Instagram Search Reels"
+                              onChange={(blockInstagramExploreAutoplay) =>
+                                void updateSettings({ blockInstagramExploreAutoplay })
+                              }
+                            />
+                          </div>
+
+                          <div className="flex items-center justify-between gap-3">
+                            <div>
+                              <div className="text-[12px] font-medium text-[#F4F4F5]">
                                 Detect Home Feed Reels
                               </div>
                               <p className="text-[10px] text-[#71717A]">
-                                Track &amp; count Reels/video posts while scrolling <code className="font-mono text-[#A1A1AA]">/</code> (off by default).
+                                Track &amp; count Reels/video posts while scrolling <code className="font-mono text-[#A1A1AA]">/</code>.
                               </p>
                             </div>
                             <IndustrialToggle

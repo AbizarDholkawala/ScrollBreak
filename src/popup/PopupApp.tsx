@@ -197,9 +197,9 @@ export const PopupApp: React.FC = () => {
             letterSpacing={0.09}
             accentColor={accentHex}
             warpStrength={0.024}
-            pointerInfluence={0.5}
-            pointerStrength={0.32}
-            chromatic={0.22}
+            pointerInfluence={0.9}
+            pointerStrength={0.68}
+            chromatic={0.42}
           />
           <div className="flex items-center gap-1.5 mt-0.5">
             <span
@@ -277,7 +277,7 @@ export const PopupApp: React.FC = () => {
         <section className="p-3 rounded bg-[#141417] border border-[#27272A] space-y-2">
           <div className="flex items-center justify-between">
             <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#71717A]">
-              SESSION CAP (5–10)
+              SESSION CAP (5–20)
             </span>
             <span className="font-mono text-[10px] text-[#A1A1AA]">
               {settings.cooldownMinutes}m reset
@@ -357,6 +357,30 @@ export const PopupApp: React.FC = () => {
         <section className="px-3 py-2.5 rounded bg-[#141417] border border-[#27272A] space-y-2">
           <div className="font-mono text-[9px] uppercase tracking-[0.1em] text-[#71717A]">
             HOME FEED GUARDS
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] text-[#D4D4D8]">IG Hide Search Reels</span>
+            <IndustrialToggle
+              checked={settings.hideInstagramExploreReels}
+              accentTheme={settings.accentTheme}
+              ariaLabel="Toggle hiding Instagram Explore and Search Reels"
+              onChange={(hideInstagramExploreReels) =>
+                void updateSettings({ hideInstagramExploreReels })
+              }
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] text-[#D4D4D8]">IG Block Search Autoplay</span>
+            <IndustrialToggle
+              checked={settings.blockInstagramExploreAutoplay}
+              accentTheme={settings.accentTheme}
+              ariaLabel="Toggle blocking autoplay on Instagram Search Reels"
+              onChange={(blockInstagramExploreAutoplay) =>
+                void updateSettings({ blockInstagramExploreAutoplay })
+              }
+            />
           </div>
 
           <div className="flex items-center justify-between gap-2">
